@@ -32,6 +32,7 @@ q.cost; // slip + fee ± skew, hundredths of a bp
 | Export | What it does |
 |---|---|
 | `ELYSIUM_CHAIN_ID`, `POOL_MANAGER`, `FEED_URL`, `FEED_SIGNER`, `FEED_SIZES_USD`, `CAPS` | Deployment facts and the vault's hard caps |
+| `PROP_TOKEN`, `PROP_DECIMALS`, `PROP_HYPE_POOL_ID` | The $PROP token on Elysium and its Uniswap v4 pool |
 | `propiumVaultAbi` | Vault ABI (from propium-contracts v0.2.2) |
 | `slippage`, `skew`, `quote`, `quoteFromFeed` | The vault's pricing in bigint |
 | `fetchFeed`, `parseUpdate`, `ageSeconds` | Public signed feed |

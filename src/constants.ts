@@ -7,3 +7,8 @@ export const FEED_SIZES_USD = [1_000, 25_000, 100_000, 500_000] as const;
 
 // Hard caps compiled into PropiumVault: the owner cannot set parameters above these.
 export const CAPS = { maxFeeBps: 100, maxSkewBps: 200, maxAgeSeconds: 60, maxHedgeLimitBps: 300 } as const;
+
+// $PROP token (Montra Markets launch, 2026-12-03). Separate from the vault: no owner, no mint, pause or blacklist.
+export const PROP_TOKEN = "0x1303418485dD9d4B794c34083C3BcCe38469CdDd" as const;
+export const PROP_DECIMALS = 18;
+export const PROP_HYPE_POOL_ID = "0x3dbf6ae981b019bde8a1886001d7793223916c38df98e57b5bf156bddda5e093" as const; // Uniswap v4 pool id
