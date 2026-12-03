@@ -2,6 +2,11 @@
 
 A tag `vX.Y.Z` publishes a GitHub release with the notes below.
 
+## v0.3.1
+
+- `PROP_TOKEN`, `PROP_DECIMALS`, `PROP_HYPE_POOL_ID`: the $PROP token launched on Montra Markets and its pool.
+- Test that every published address is checksummed.
+
 ## v0.3.0
 
 - `readVault`: params, inventory, hedged, net delta, NAV per share, total assets, paused and hedge state from any viem client.
