@@ -2,6 +2,12 @@
 
 A tag `vX.Y.Z` publishes a GitHub release with the notes below.
 
+## v0.3.0
+
+- `readVault`: params, inventory, hedged, net delta, NAV per share, total assets, paused and hedge state from any viem client.
+- `examples/live-quote.ts`: preview a swap from the live feed.
+- README with usage and the API table.
+
 ## v0.2.0
 
 - `fetchFeed`, `parseUpdate`, `ageSeconds`: read the public signed price feed, optionally signed for a given vault.
