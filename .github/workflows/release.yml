@@ -1,0 +1,28 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v h="## ${GITHUB_REF_NAME}" '$0==h{f=1;next} /^## v/{f=0} f' CHANGELOG.md > notes.md
+          test -s notes.md || { echo "no CHANGELOG entry for ${GITHUB_REF_NAME}"; exit 1; }
+      - run: git archive --format=tar.gz --prefix="propium-sdk-${GITHUB_REF_NAME}/" -o "propium-sdk-${GITHUB_REF_NAME}.tar.gz" "$GITHUB_REF_NAME"
+      - run: gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" --notes-file notes.md propium-sdk-*.tar.gz
+        env:
+          GH_TOKEN: ${{ github.token }}
