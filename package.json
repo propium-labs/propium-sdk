@@ -1,6 +1,6 @@
 {
 	"name": "propium-sdk",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"description": "TypeScript SDK for the Propium vault on Elysium: quote math that matches the contract, the signed price feed client and the vault ABI.",
 	"type": "module",
 	"license": "MIT",
