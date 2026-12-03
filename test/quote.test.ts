@@ -40,3 +40,9 @@ test("cost never goes negative and caps below 100%", () => {
 	const huge = quote({ sellHype: true, amountIn: 1n, mid, table: { ...table, slipBps: [2_000_000, 2_000_000, 2_000_000, 2_000_000] }, params, inventory: 0n });
 	assert.equal(huge.cost, 999_999n);
 });
+
+test("quoteFromFeed uses the update's mid and table", async () => {
+	const { quoteFromFeed } = await import("../src/quote.ts");
+	const q = quoteFromFeed({ mid, ...table }, true, 10n * e18, params, 0n);
+	assert.equal(q.cost, 1028n);
+});

@@ -38,3 +38,8 @@ export function quote(args: { sellHype: boolean; amountIn: bigint; mid: bigint; 
 	const out = sellHype ? (hypeToUsdc(amountIn) * (SCALE - cost)) / SCALE : usdcToHype((amountIn * SCALE) / (SCALE + cost));
 	return { out, cost, slip, skew: sk };
 }
+
+/** Preview a swap from a feed update and the vault's current params and inventory (read them with readVault). */
+export function quoteFromFeed(update: { mid: bigint } & Table, sellHype: boolean, amountIn: bigint, params: QuoteParams, inventory: bigint, decimals?: Decimals) {
+	return quote({ sellHype, amountIn, mid: update.mid, table: update, params, inventory, decimals });
+}
