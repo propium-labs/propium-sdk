@@ -2,6 +2,12 @@
 
 A tag `vX.Y.Z` publishes a GitHub release with the notes below.
 
+## v0.2.0
+
+- `fetchFeed`, `parseUpdate`, `ageSeconds`: read the public signed price feed, optionally signed for a given vault.
+- `encodeHookData`, `decodeHookData`: the swap `hookData` that carries a fresh price into the swap.
+- `quoteFromFeed`: preview a swap from a feed update.
+
 ## v0.1.0
 
 - Constants: Elysium chain id 99901, Uniswap v4 PoolManager, feed URL and signer, feed sizes, the vault's hard caps.
