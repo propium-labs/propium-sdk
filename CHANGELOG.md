@@ -2,6 +2,12 @@
 
 A tag `vX.Y.Z` publishes a GitHub release with the notes below.
 
+## v0.4.0
+
+- `VAULT`, `ROUTER`, `VAULT_DEPLOY_BLOCK`: the live PropiumVault and PropiumRouter on Elysium (deployed 2026-12-07, source exact match on Sourcify).
+- `USDC`, `WHYPE`: the canonical Elysium tokens the vault holds.
+- README: live status, launch parameters in the quote example, and the stale-price note for `readVault`.
+
 ## v0.3.1
 
 - `PROP_TOKEN`, `PROP_DECIMALS`, `PROP_HYPE_POOL_ID`: the $PROP token launched on Montra Markets and its pool.
