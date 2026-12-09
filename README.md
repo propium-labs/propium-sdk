@@ -25,7 +25,7 @@ q.out;  // HYPE wei
 q.cost; // slip + fee ± skew, hundredths of a bp
 ```
 
-`node examples/live-quote.ts` runs this against the live feed.
+`node examples/live-quote.ts` runs this against the live vault and feed, then checks the result against the contract's own `quote()` in one `eth_call` (no transaction).
 
 ## API
 
