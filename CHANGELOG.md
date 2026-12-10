@@ -2,6 +2,14 @@
 
 A tag `vX.Y.Z` publishes a GitHub release with the notes below.
 
+## v0.5.0
+
+- `propium` command line (`pnpm propium <vault|events|quote>`), read-only: the vault's state, its full event history and a quote check against the contract.
+- `readVaultState`: the whole vault at one block in one `eth_call`, with an optional `pushPrice` first so NAV reads never hit a stale price. Adds share price (ERC-4626 `convertToAssets`), total shares, owner, pending owner, feed signer and keeper to what `readVault` returns.
+- `readVaultEvents`: every vault event since the deploy block, decoded. Reads in 500k-block windows, because the public Elysium RPC returns an empty list for a wider range.
+- `examples/live-quote.ts` reads the live vault and checks the SDK quote against the contract's `quote()`.
+- README notes that `navPerShare()` returns 10^12 instead of 10^6 while the vault has no shares. Use `sharePrice`.
+
 ## v0.4.0
 
 - `VAULT`, `ROUTER`, `VAULT_DEPLOY_BLOCK`: the live PropiumVault and PropiumRouter on Elysium (deployed 2026-12-07, source exact match on Sourcify).

@@ -27,6 +27,20 @@ q.cost; // slip + fee ± skew, hundredths of a bp
 
 `node examples/live-quote.ts` runs this against the live vault and feed, then checks the result against the contract's own `quote()` in one `eth_call` (no transaction).
 
+## Command line
+
+Read-only: it never asks for a key and never sends a transaction.
+
+```sh
+git clone https://github.com/propium-labs/propium-sdk && cd propium-sdk && pnpm install
+pnpm propium vault            # NAV, share price, inventory, limits vs caps, owner, feed signer, HYPE mid
+pnpm propium events           # every event the vault emitted since its deploy block
+pnpm propium quote 1000 buy   # SDK preview vs the contract's own quote(), in one eth_call
+pnpm propium quote 10 sell
+```
+
+Set `ELYSIUM_RPC_URL` or pass `--rpc URL` to use your own RPC. The default is the public Elysium RPC.
+
 ## API
 
 | Export | What it does |
@@ -38,7 +52,11 @@ q.cost; // slip + fee ± skew, hundredths of a bp
 | `slippage`, `skew`, `quote`, `quoteFromFeed` | The vault's pricing in bigint |
 | `fetchFeed`, `parseUpdate`, `ageSeconds` | Public signed feed |
 | `encodeHookData`, `decodeHookData` | Swap `hookData`: `abi.encode(PriceUpdate, signature)` |
+| `readVaultState` | The whole vault at one block in one `eth_call`: params, inventory, net delta, NAV, shares, share price, paused, owner, pending owner, feed signer, keeper. Pass a feed update and `pushPrice` runs first in the same call, so NAV never hits a stale price |
+| `readVaultEvents` | Every vault event since the deploy block, decoded, oldest first. Reads in 500k-block windows because some RPCs return an empty list for a wide range |
 | `readVault` | Params, inventory, hedged, net delta, NAV per share, total assets, paused, hedge open. Once the vault holds HYPE, `totalAssets` and NAV revert while the stored price is older than `maxAge`: post a fresh one with `pushPrice` (args from `fetchFeed`) first |
+
+Share price: use `readVaultState().sharePrice` (ERC-4626 `convertToAssets`). The vault's `navPerShare()` returns 10^12 instead of 10^6 while there are no shares; it is a display function only and is not used for deposits or withdrawals.
 
 Pricing: `out = mid × (1 ∓ (slippage(size) + fee + skew))`. Slippage is linear between the four sizes, flat below the
 first and extrapolated past the last. Skew leans against the vault's inventory. The contract is the source of truth.
