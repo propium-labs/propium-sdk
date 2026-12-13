@@ -43,3 +43,20 @@ export function quote(args: { sellHype: boolean; amountIn: bigint; mid: bigint; 
 export function quoteFromFeed(update: { mid: bigint } & Table, sellHype: boolean, amountIn: bigint, params: QuoteParams, inventory: bigint, decimals?: Decimals) {
 	return quote({ sellHype, amountIn, mid: update.mid, table: update, params, inventory, decimals });
 }
+
+export type SwapRevert = "IsPaused" | "InsufficientLiquidity" | "InventoryCap" | "NetDeltaCap";
+
+/**
+ * Would the vault take this swap? The checks PropiumVault.beforeSwap() runs after quote(), in the same order.
+ * `outputBalance` = the vault's balance of the output token, ERC-20 plus PoolManager claims.
+ */
+export function swapCheck(a: { sellHype: boolean; amountIn: bigint; out: bigint; paused: boolean; outputBalance: bigint; inventory: bigint; hedged: bigint; maxInventory: bigint; maxNetDelta: bigint }) {
+	const abs = (x: bigint) => (x < 0n ? -x : x);
+	const inventoryAfter = a.inventory + (a.sellHype ? a.amountIn : -a.out);
+	const reason: SwapRevert | null = a.paused ? "IsPaused"
+		: a.out === 0n || a.outputBalance < a.out ? "InsufficientLiquidity"
+		: abs(inventoryAfter) > a.maxInventory ? "InventoryCap"
+		: abs(inventoryAfter - a.hedged) > a.maxNetDelta ? "NetDeltaCap"
+		: null;
+	return { ok: reason === null, reason, inventoryAfter };
+}

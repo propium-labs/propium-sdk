@@ -11,6 +11,7 @@ pnpm add github:propium-labs/propium-sdk
 |---|---|
 | Signed price feed (`https://dapp.propium.app/api/feed`) | Live |
 | Quote math (`slippage`, `skew`, `quote`) | Matches `PropiumVault`, tested against the contract's expected values |
+| MCP server for AI agents (`bin/mcp.ts`) | Live, read-only: vault state, quotes with a swap check, events, $PROP check. Agent swaps: In progress |
 | Vault | Live on Elysium: `VAULT` = `0x21A1D8904b760c49812C6fB6bf7a8d3941f66888`, `ROUTER` = `0x991FCdC6c27342F7946cE3a769dD87b132F99AF9`. Unaudited, skew-only, small caps |
 
 ## Preview a swap from the live feed
@@ -35,11 +36,33 @@ Read-only: it never asks for a key and never sends a transaction.
 git clone https://github.com/propium-labs/propium-sdk && cd propium-sdk && pnpm install
 pnpm propium vault            # NAV, share price, inventory, limits vs caps, owner, feed signer, HYPE mid
 pnpm propium events           # every event the vault emitted since its deploy block
-pnpm propium quote 1000 buy   # SDK preview vs the contract's own quote(), in one eth_call
+pnpm propium quote 1000 buy   # SDK preview vs the contract's own quote(), then a swap check (balance, pause, caps)
 pnpm propium quote 10 sell
+pnpm propium token            # $PROP on-chain: supply, owner, EIP-1167 clone target, admin functions, burned
 ```
 
 Set `ELYSIUM_RPC_URL` or pass `--rpc URL` to use your own RPC. The default is the public Elysium RPC.
+
+## For AI agents (MCP)
+
+`bin/mcp.ts` is an MCP server on stdio with four read-only tools. No tool asks for a key, signs or sends a transaction.
+
+| Tool | What the agent gets |
+|---|---|
+| `vault_state` | The live vault at one block: NAV, shares, inventory and net delta vs caps, fee, skew, max price age, hedging, paused, owner, feed signer, HYPE mid |
+| `quote` | `side` buy or sell, `amount` in whole tokens: the SDK preview, the contract's own `quote()` at the same fresh price, and whether the swap fits the vault |
+| `vault_events` | Every vault event since the deploy block, decoded |
+| `prop_token` | $PROP on-chain: supply, owner, whether its code is a fixed EIP-1167 clone, admin functions in the bytecode, amount at the burn address |
+
+From the clone:
+
+```sh
+claude --mcp-config examples/mcp.json                       # Claude Code
+codex mcp add propium -- node "$PWD/bin/mcp.ts"             # Codex
+```
+
+Any other MCP client: command `node`, args `["/path/to/propium-sdk/bin/mcp.ts"]`. Set `ELYSIUM_RPC_URL` to use your own RPC.
+Agent swaps and deposits: In progress.
 
 ## API
 
@@ -54,6 +77,9 @@ Set `ELYSIUM_RPC_URL` or pass `--rpc URL` to use your own RPC. The default is th
 | `encodeHookData`, `decodeHookData` | Swap `hookData`: `abi.encode(PriceUpdate, signature)` |
 | `readVaultState` | The whole vault at one block in one `eth_call`: params, inventory, net delta, NAV, shares, share price, paused, owner, pending owner, feed signer, keeper. Pass a feed update and `pushPrice` runs first in the same call, so NAV never hits a stale price |
 | `readVaultEvents` | Every vault event since the deploy block, decoded, oldest first. Reads in 500k-block windows because some RPCs return an empty list for a wide range |
+| `quoteLive`, `swapCheck` | SDK quote, the contract's `quote()` and the checks `beforeSwap` runs after it (pause, output balance, inventory cap, net delta cap), from live reads |
+| `readPropToken`, `cloneTarget`, `adminFunctions` | $PROP facts read on-chain. `adminFunctions` is a selector scan of the bytecode, not a source review |
+| `short`, `units`, `parseAmount`, `vaultRows`, `quoteLines`, `tokenRows`, `eventLine`, `describe` | The text views the CLI and the MCP server print |
 | `readVault` | Params, inventory, hedged, net delta, NAV per share, total assets, paused, hedge open. Once the vault holds HYPE, `totalAssets` and NAV revert while the stored price is older than `maxAge`: post a fresh one with `pushPrice` (args from `fetchFeed`) first |
 
 Share price: use `readVaultState().sharePrice` (ERC-4626 `convertToAssets`). The vault's `navPerShare()` returns 10^12 instead of 10^6 while there are no shares; it is a display function only and is not used for deposits or withdrawals.

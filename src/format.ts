@@ -1,0 +1,102 @@
+// Plain-text views of live reads. The CLI (bin/propium.ts) and the MCP server (bin/mcp.ts) print the same lines.
+import { zeroAddress } from "viem";
+import { CAPS, FEED_SIGNER } from "./constants.ts";
+import { ageSeconds, type Feed } from "./feed.ts";
+import type { QuoteLive, VaultEvent, VaultState } from "./live.ts";
+import type { PropToken } from "./token.ts";
+
+export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+export const units = (v: bigint, dec: number, shown: number) => {
+	const neg = v < 0n;
+	const a = neg ? -v : v;
+	const whole = (a / 10n ** BigInt(dec)).toLocaleString("en-US");
+	const frac = shown ? "." + (a % 10n ** BigInt(dec)).toString().padStart(dec, "0").slice(0, shown) : "";
+	return (neg ? "-" : "") + whole + frac;
+};
+const usdc = (v: bigint, shown = 2) => units(v, 6, shown);
+const hype = (v: bigint, shown = 4) => units(v, 18, shown);
+
+/** "12.5" → 12500000n for 6 decimals. Digits and one dot only. */
+export function parseAmount(amount: string, dec: number): bigint {
+	if (!/^\d+(\.\d+)?$/.test(amount)) throw new Error(`not an amount: ${amount}`);
+	const [whole, frac = ""] = amount.split(".");
+	return BigInt(whole) * 10n ** BigInt(dec) + BigInt(frac.padEnd(dec, "0").slice(0, dec));
+}
+
+export const rows = (r: [string, string][]) => r.map(([k, v]) => `${k.padEnd(16)} ${v}`).join("\n");
+
+export function vaultRows(s: VaultState, feed: Feed, blockNumber: bigint): [string, string][] {
+	const p = s.params;
+	return [
+		["Vault", `${s.address} · Elysium block ${blockNumber.toLocaleString("en-US")}`],
+		["NAV", `${usdc(s.totalAssets)} USDC · ${units(s.totalSupply, 12, 2)} shares · ${usdc(s.sharePrice, 6)} USDC per share`],
+		["Inventory", `${hype(s.inventory)} HYPE of ${hype(p.maxInventory, 0)} max · net delta ${hype(s.netDelta)} of ${hype(p.maxNetDelta, 0)} max`],
+		["Fee / skew", `${p.feeBps} bp (cap ${CAPS.maxFeeBps}) · ${p.skewBps} bp (cap ${CAPS.maxSkewBps})`],
+		["Max price age", `${p.maxAge} s (cap ${CAPS.maxAgeSeconds})`],
+		["Hedging", s.keeper === zeroAddress ? "skew-only, no keeper" : `keeper ${short(s.keeper)} · threshold ${hype(p.hedgeThreshold, 0)} HYPE · open ${s.hedgeOpen}`],
+		["Paused", String(s.paused)],
+		["Owner", s.pendingOwner === zeroAddress ? s.owner : `${s.owner} · pending ${s.pendingOwner}`],
+		["Feed signer", `${s.signer}${s.signer.toLowerCase() === FEED_SIGNER.toLowerCase() ? " · matches the published signer" : " · DIFFERS from the published signer"}`],
+		["HYPE mid", `${feed.midUsd.toFixed(4)} USD · signed ${ageSeconds(feed.update)} s ago`],
+	];
+}
+
+const WHY = {
+	IsPaused: "the vault is paused",
+	InsufficientLiquidity: "the vault does not hold enough of the output token",
+	InventoryCap: "the vault's inventory would pass its cap",
+	NetDeltaCap: "the vault's net delta would pass its cap",
+} as const;
+
+export function quoteLines(q: QuoteLive, amount: string): string {
+	const { sellHype, state: s, sdk, contract, check } = q;
+	const fmt = (v: bigint) => (sellHype ? `${usdc(v, 6)} USDC` : `${hype(v, 6)} HYPE`);
+	const what = sellHype ? `Sell ${amount} HYPE` : `Buy with ${amount} USDC`;
+	return [
+		`HYPE mid ${q.feed.midUsd.toFixed(4)} · inventory ${hype(s.inventory)} HYPE · fee ${s.params.feeBps} bp · skew ${s.params.skewBps} bp`,
+		`${what}, SDK:      ${fmt(sdk.out)} · cost ${(Number(sdk.cost) / 100).toFixed(2)} bp`,
+		`${what}, contract: ${fmt(contract.out)} · cost ${(Number(contract.cost) / 100).toFixed(2)} bp`,
+		sdk.out === contract.out && sdk.cost === contract.cost ? "same to the last wei" : `differs by ${sdk.out - contract.out} wei`,
+		`Vault holds ${fmt(q.outputBalance)} · inventory after ${hype(check.inventoryAfter)} of ${hype(s.params.maxInventory, 0)} HYPE max`,
+		check.ok ? "Swap check: fits the vault's limits" : `Swap check: reverts with ${check.reason}: ${WHY[check.reason!]}`,
+	].join("\n");
+}
+
+const ADMIN_NAMES = ["mint", "pause", "blacklist", "fee", "upgrade", "ownership"];
+export function tokenRows(t: PropToken): [string, string][] {
+	const found = Object.entries(t.adminFunctions);
+	return [
+		["Token", `${t.name} (${t.symbol}) · ${t.address} · ${t.decimals} decimals`],
+		["Supply", `${units(t.totalSupply, t.decimals, 2)} ${t.symbol}`],
+		["Owner", t.owner ? t.owner : "none: owner() reverts"],
+		["Code", t.implementation ? `EIP-1167 clone of ${t.implementation}: a fixed pointer, no upgrade path` : "not a clone: read its source"],
+		["Admin functions", found.length ? found.map(([g, s]) => `${g}: ${s.join(", ")}`).join(" · ") : `none of ${ADMIN_NAMES.join(", ")} in the bytecode`],
+		["Burned", `${units(t.burned, t.decimals, 2)} ${t.symbol} at 0x…dEaD`],
+	];
+}
+
+export function describe(e: VaultEvent): string {
+	const a = e.args as Record<string, never>;
+	switch (e.eventName) {
+		case "OwnershipTransferred": return `owner ${short(a.previousOwner)} → ${short(a.newOwner)}`;
+		case "OwnershipTransferStarted": return `owner transfer started → ${short(a.newOwner)} (must accept)`;
+		case "ParamsSet": {
+			const p = a.p as Record<string, never>;
+			return `fee ${p.feeBps} bp · skew ${p.skewBps} bp · max age ${p.maxAge} s · max inventory ${hype(p.maxInventory, 0)} HYPE · hedge limit ${p.hedgeLimitBps} bp`;
+		}
+		case "SignerSet": return `feed signer ${short(a.signer)}`;
+		case "KeeperSet": return `keeper ${short(a.keeper)}`;
+		case "Paused": return `paused ${a.paused} by ${short(a.who)}`;
+		case "Deposit": return `${usdc(a.assets)} USDC in · ${units(a.shares, 12, 2)} shares to ${short(a.owner)}`;
+		case "Withdraw": return `${usdc(a.assets)} USDC out · ${units(a.shares, 12, 2)} shares from ${short(a.owner)}`;
+		case "Transfer": return `shares ${short(a.from)} → ${short(a.to)} · ${units(a.value, 12, 2)}`;
+		case "Quote": return `swap priced at mid ${hype(a.mid)} · slip ${a.slipBps} · skew ${a.skewBps} · fee ${a.feeBps}`;
+		case "InventoryUpdated": return `inventory ${hype(a.delta)} → ${hype(a.inventory)} HYPE`;
+		case "PriceUpdated": return `price ${hype(a.mid)} USD · core ${a.coreHeight}`;
+		case "HedgeIntent": return `hedge #${a.nonce} ${a.buy ? "buy" : "sell"} ${hype(a.size)} HYPE, limit ${hype(a.priceLimit)}`;
+		case "HedgeFilled": return `hedge #${a.nonce} filled ${hype(a.filled)} HYPE at ${hype(a.avgPrice)}`;
+		default: return JSON.stringify(e.args, (_, v) => (typeof v === "bigint" ? v.toString() : v));
+	}
+}
+
+export const eventLine = (e: VaultEvent) => `${e.blockNumber.toLocaleString("en-US").padStart(10)}  ${short(e.transactionHash)}  ${e.eventName.padEnd(24)} ${describe(e)}`;

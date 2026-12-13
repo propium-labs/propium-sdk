@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readVaultEvents, readVaultState } from "../src/live.ts";
-import { describe, units } from "../bin/propium.ts";
+import { describe, units } from "../src/format.ts";
 
 const state = [[10, 20, 60, 100n * 10n ** 18n, 100n * 10n ** 18n, 100n * 10n ** 18n, 50], 0n, 0n, 0n, 0n, 0n, false, false, "0x01", "0x02", "0x03", "0x0000000000000000000000000000000000000000", 1_000_000n];
 

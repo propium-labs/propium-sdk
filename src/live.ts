@@ -1,8 +1,9 @@
 // Live reads that need more than readContract: the whole vault in one eth_call, and its on-chain event history.
-import { parseEventLogs, type Address, type PublicClient } from "viem";
+import { erc20Abi, parseAbi, parseEventLogs, type Address, type PublicClient } from "viem";
 import { propiumVaultAbi } from "./abi.ts";
-import { VAULT, VAULT_DEPLOY_BLOCK } from "./constants.ts";
-import type { FeedUpdate } from "./feed.ts";
+import { POOL_MANAGER, USDC, VAULT, VAULT_DEPLOY_BLOCK, WHYPE } from "./constants.ts";
+import { fetchFeed, type Feed, type FeedUpdate } from "./feed.ts";
+import { quoteFromFeed, swapCheck } from "./quote.ts";
 
 const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11";
 const ONE_SHARE = 10n ** 12n; // share decimals = USDC decimals (6) + the vault's offset (6)
@@ -44,6 +45,37 @@ export async function readVaultState(
 		keeper: keeper as Address, // zero address = skew-only, no hedging
 	};
 }
+
+export type VaultState = Awaited<ReturnType<typeof readVaultState>>;
+
+const claimsAbi = parseAbi(["function balanceOf(address owner, uint256 id) view returns (uint256)"]); // PoolManager ERC-6909
+
+/**
+ * Quote a swap on the live vault three ways in one go: the SDK math, the contract's own quote() at the same fresh price,
+ * and swapCheck() against the vault's balance, pause and caps. Reads only (eth_call); nothing is signed or sent.
+ */
+export async function quoteLive(client: Pick<PublicClient, "multicall">, opts: { sellHype: boolean; amountIn: bigint; feed?: Feed }) {
+	const { sellHype, amountIn } = opts;
+	const feed = opts.feed ?? (await fetchFeed(VAULT));
+	const state = await readVaultState(client, { feed });
+	const output = sellHype ? USDC : WHYPE;
+	// pushPrice is permissionless; Multicall3 runs it before quote() in the same eth_call, so nothing is sent.
+	const [, [out, cost], held, claims] = (await client.multicall({
+		multicallAddress: MULTICALL3,
+		allowFailure: false,
+		contracts: [
+			{ address: VAULT, abi: propiumVaultAbi, functionName: "pushPrice", args: [feed.update, feed.signature] },
+			{ address: VAULT, abi: propiumVaultAbi, functionName: "quote", args: [sellHype, amountIn] },
+			{ address: output, abi: erc20Abi, functionName: "balanceOf", args: [VAULT] },
+			{ address: POOL_MANAGER, abi: claimsAbi, functionName: "balanceOf", args: [VAULT, BigInt(output)] },
+		],
+	} as never)) as [unknown, readonly [bigint, bigint], bigint, bigint];
+	const sdk = quoteFromFeed(feed.update, sellHype, amountIn, state.params, state.inventory);
+	const outputBalance = held + claims;
+	const check = swapCheck({ sellHype, amountIn, out, paused: state.paused, outputBalance, inventory: state.inventory, hedged: state.hedged, maxInventory: state.params.maxInventory, maxNetDelta: state.params.maxNetDelta });
+	return { sellHype, amountIn, feed, state, sdk, contract: { out, cost }, outputBalance, check };
+}
+export type QuoteLive = Awaited<ReturnType<typeof quoteLive>>;
 
 export type VaultEvent = { blockNumber: bigint; transactionHash: `0x${string}`; logIndex: number; eventName: string; args: Record<string, unknown> };
 
