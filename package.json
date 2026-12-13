@@ -1,7 +1,7 @@
 {
 	"name": "propium-sdk",
-	"version": "0.5.0",
-	"description": "TypeScript SDK for the Propium vault on Elysium: quote math that matches the contract, the signed price feed client and the vault ABI.",
+	"version": "0.6.0",
+	"description": "TypeScript SDK, CLI and read-only MCP server for the Propium vault on Elysium: quote math that matches the contract, the signed price feed client and the vault ABI.",
 	"type": "module",
 	"license": "MIT",
 	"repository": "github:propium-labs/propium-sdk",
@@ -13,6 +13,7 @@
 	},
 	"scripts": {
 		"propium": "node bin/propium.ts",
+		"mcp": "node bin/mcp.ts",
 		"test": "node --test \"test/*.test.ts\"",
 		"typecheck": "tsc --noEmit"
 	},

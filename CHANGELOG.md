@@ -2,6 +2,13 @@
 
 A tag `vX.Y.Z` publishes a GitHub release with the notes below.
 
+## v0.6.0
+
+- `propium-mcp` (`node bin/mcp.ts`): an MCP server on stdio for AI agents, with four read-only tools: `vault_state`, `quote`, `vault_events`, `prop_token`. No tool signs or sends a transaction. `examples/mcp.json` for Claude Code.
+- `propium token`: $PROP read on-chain: supply, decimals, owner (none: `owner()` reverts), the EIP-1167 clone target, admin functions found in the implementation bytecode (none of mint, pause, blacklist, fee, upgrade, ownership), and the amount at the burn address.
+- `propium quote` adds a swap check: the vault's balance of the output token and the checks `beforeSwap` runs after `quote()` (pause, liquidity, inventory cap, net delta cap). Before, a quote past the inventory cap or above the vault's balance looked like a swap that would go through.
+- `quoteLive`, `swapCheck`, `readPropToken`, `cloneTarget`, `adminFunctions` and the text views (`src/format.ts`) are exported.
+
 ## v0.5.0
 
 - `propium` command line (`pnpm propium <vault|events|quote>`), read-only: the vault's state, its full event history and a quote check against the contract.
