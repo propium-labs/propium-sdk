@@ -2,6 +2,15 @@
 
 A tag `vX.Y.Z` publishes a GitHub release with the notes below.
 
+## v0.8.0
+
+- Hedge bot (`pnpm hedge run <address>`): reads the HYPE behind a depositor's vault shares and keeps a matching HYPE short on the depositor's own HyperCore account. Paper mode is the default: live book, pretend fills, no key. `--live` signs orders with an API agent key and needs a cap (`--max`). No real order has filled through `--live`: start with `--testnet`.
+- `pnpm hedge replay`: what that hedge would have done over the past 1 to 180 days, from HyperCore hourly closes and funding, with taker fees.
+- `pnpm hedge plan` and the MCP tool `hedge_plan`: the short to open, its cost on the live book and funding at the current rate. The MCP server stays read-only.
+- `planHedge`, `replayHedge`, `walkBook`, `limitPx`, `readDepositorHype`, `readHypePerp`, `readHypePosition` and `readHypeHours` are exported.
+- New dependency: `@nktkas/hyperliquid` 0.33.3.
+- Checked on a local fork of Elysium mainnet with a funded vault: after a buy and a sell on the vault, the paper short followed the depositor's HYPE within one check.
+
 ## v0.7.0
 
 - `buildSwap`: the two unsigned transactions of a swap (approve the exact input, then `PropiumRouter.swap` with a minimum output, a deadline and the signed price). It refuses a swap that the vault would revert. The SDK does not sign or send.

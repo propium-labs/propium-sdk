@@ -11,7 +11,8 @@ pnpm add github:propium-labs/propium-sdk
 |---|---|
 | Signed price feed (`https://dapp.propium.app/api/feed`) | Live |
 | Quote math (`slippage`, `skew`, `quote`) | Matches `PropiumVault`, tested against the contract's expected values |
-| MCP server for AI agents (`bin/mcp.ts`) | Live, read-only: vault state, quotes with a swap check, events, $PROP check. Agent swaps: In progress |
+| MCP server for AI agents (`bin/mcp.ts`) | Live, read-only: vault state, quotes with a swap check, limits, hedge plan, events, $PROP check. Agent swaps: In progress |
+| Hedge bot for your own HYPE (`bin/hedge.ts`) | Paper mode live. `--live` is new and no real order has filled through it: start with `--testnet` |
 | Vault | Live on Elysium: `VAULT` = `0x21A1D8904b760c49812C6fB6bf7a8d3941f66888`, `ROUTER` = `0x991FCdC6c27342F7946cE3a769dD87b132F99AF9`. Unaudited, skew-only, small caps |
 
 ## Preview a swap from the live feed
@@ -59,15 +60,39 @@ pnpm propium token            # $PROP on-chain: supply, owner, EIP-1167 clone ta
 
 Set `ELYSIUM_RPC_URL` or pass `--rpc URL` to use your own RPC. The default is the public Elysium RPC.
 
+## Hedge bot
+
+The vault runs skew-only: it does not hedge. A depositor holds a part of the vault's HYPE, and that part changes with each swap. `bin/hedge.ts` reads it and keeps a HYPE short of the same size on **your own** HyperCore account.
+
+```sh
+pnpm hedge plan --hype 100              # short size, cost to open, funding now
+pnpm hedge replay --hype 100 --days 30  # what the hedge would have done: HyperCore hourly closes and funding
+pnpm hedge run <your address>           # paper mode: real prices, pretend fills, no key
+```
+
+- Paper mode is the default. It fills against the live HyperCore book and holds no key.
+- The bot trades only when the short is more than `--band` (5%) away from its target. Each order is IOC with a price limit `--slip` (50 bp) from mid. Orders that shrink the short are reduce-only.
+- If a read fails, the bot does not trade in that pass.
+- It stops with an error if your account already has a long HYPE position. Use an account with no other HYPE perp: the bot treats any short there as its own.
+
+Real orders need `--live`, a cap and two variables. Make an API agent on HyperCore and use the agent's key: an agent can trade but cannot withdraw. The bot refuses the account's own key.
+
+```sh
+HEDGE_ACCOUNT=0x… HEDGE_KEY=0x… pnpm hedge run <your address> --live --max 50 --testnet
+```
+
+Risks: a short needs USDC margin and can be liquidated when HYPE rises. Funding can turn negative. The hedge does not cover USDC, vault or contract risk. When you stop the bot, the short stays open.
+
 ## For AI agents (MCP)
 
-`bin/mcp.ts` is an MCP server on stdio with five read-only tools. No tool asks for a key, signs or sends a transaction.
+`bin/mcp.ts` is an MCP server on stdio with six read-only tools. No tool asks for a key, signs or sends a transaction.
 
 | Tool | What the agent gets |
 |---|---|
 | `vault_state` | The live vault at one block: NAV, shares, inventory and net delta vs caps, fee, skew, max price age, hedging, paused, owner, feed signer, HYPE mid |
 | `quote` | `side` buy or sell, `amount` in whole tokens: the SDK preview, the contract's own `quote()` at the same fresh price, and whether the swap fits the vault |
 | `swap_limits` | The largest buy and sell the vault takes now, what stops a larger one, and the cost in bp at $100 to $5,000 |
+| `hedge_plan` | The HYPE short that offsets a depositor's HYPE (or any amount): size, price limit, cost to open and funding. It places no order |
 | `vault_events` | Every vault event since the deploy block, decoded |
 | `prop_token` | $PROP on-chain: supply, owner, whether its code is a fixed EIP-1167 clone, admin functions in the bytecode, amount at the burn address |
 

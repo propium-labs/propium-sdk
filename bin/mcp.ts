@@ -2,14 +2,14 @@
 // propium-mcp: an MCP server on stdio that lets AI agents read the live Propium vault on Elysium.
 // Read-only: no tool asks for a key, signs or sends a transaction. Logs go to stderr; stdout carries only JSON-RPC.
 import { createInterface } from "node:readline";
-import { createPublicClient, http } from "viem";
-import { VAULT, VAULT_DEPLOY_BLOCK, eventLine, fetchFeed, limitLines, parseAmount, quoteLines, quoteLive, readPropToken, readSwapLimits, readVaultEvents, readVaultState, rows, tokenRows, vaultRows } from "../src/index.ts";
+import { createPublicClient, formatUnits, http, isAddress } from "viem";
+import { VAULT, VAULT_DEPLOY_BLOCK, eventLine, fetchFeed, hedgeLines, hypercoreInfo, limitLines, parseAmount, quoteLines, quoteLive, readDepositorHype, readHypePerp, readPropToken, readSwapLimits, readVaultEvents, readVaultState, rows, tokenRows, vaultRows } from "../src/index.ts";
 
-const VERSION = "0.7.0";
+const VERSION = "0.8.0";
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS = `Propium is a PropAMM vault on Elysium (chain 99901): an ERC-4626 vault and Uniswap v4 hook that prices each swap at the HyperCore mid plus hedge slippage, fee and inventory skew.
 These tools read the live vault, quote swaps against the contract's own quote(), and check the $PROP token on-chain. All reads go to Elysium over RPC (eth_call); nothing is signed or sent.
-Agent swaps are in progress: no tool here can swap or deposit. A failed read says so; never fill in a value for it. The vault is unaudited. Not financial advice.`;
+hedge_plan also reads the HYPE perp market from HyperCore. Agent swaps are in progress: no tool here can swap, deposit or place an order. A failed read says so; never fill in a value for it. The vault is unaudited. Not financial advice.`;
 
 const client = createPublicClient({ transport: http(process.env.ELYSIUM_RPC_URL || "https://rpc.elysium.kinetiq.xyz") });
 const READ = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
@@ -54,6 +54,25 @@ export const TOOLS: { name: string; title: string; description: string; inputSch
 		description: "The largest buy and the largest sell the vault takes now, which check stops a larger one (balance, pause, inventory cap, net delta cap), and the cost in basis points at $100 to $5,000 for both sides. Use it before `quote` to pick a size. It does not swap.",
 		inputSchema: noInput,
 		run: async () => limitLines(await readSwapLimits(client)),
+	},
+	{
+		name: "hedge_plan",
+		title: "Size a HYPE hedge",
+		description: "The HyperCore HYPE short that offsets a holder's HYPE: pass `owner` (a vault depositor's address, the tool reads the HYPE behind their shares) or `hype` (an amount). Returns the short size, price limit, cost to open from the live book and funding at the current rate. Plan only: it places no order. The vault itself runs skew-only and does not hedge.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				owner: { type: "string", pattern: "^0x[0-9a-fA-F]{40}$", description: "Address that holds vault shares." },
+				hype: { type: "string", pattern: "^[0-9]+(\\.[0-9]+)?$", description: "HYPE amount to hedge, for example \"100\"." },
+			},
+			additionalProperties: false,
+		},
+		run: async ({ owner, hype }) => {
+			if ((owner === undefined) === (hype === undefined)) throw new Error("pass owner or hype, one of them");
+			if (owner !== undefined && !isAddress(String(owner))) throw new Error("owner is not a valid address, check the checksum");
+			const exposure = owner === undefined ? parseAmount(String(hype), 18) : await readDepositorHype(client, owner as `0x${string}`);
+			return hedgeLines(await readHypePerp(hypercoreInfo()), +formatUnits(exposure, 18));
+		},
 	},
 	{
 		name: "vault_events",

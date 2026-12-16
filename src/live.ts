@@ -77,6 +77,21 @@ export async function quoteLive(client: Pick<PublicClient, "multicall">, opts: {
 }
 export type QuoteLive = Awaited<ReturnType<typeof quoteLive>>;
 
+/** The HYPE behind one depositor's shares: what redeemProRata would pay out in HYPE now. Wei. */
+export async function readDepositorHype(client: Pick<PublicClient, "multicall">, owner: Address) {
+	const [shares, supply, hype, claims] = (await client.multicall({
+		multicallAddress: MULTICALL3,
+		allowFailure: false,
+		contracts: [
+			{ address: VAULT, abi: propiumVaultAbi, functionName: "balanceOf", args: [owner] },
+			{ address: VAULT, abi: propiumVaultAbi, functionName: "totalSupply" },
+			{ address: WHYPE, abi: erc20Abi, functionName: "balanceOf", args: [VAULT] },
+			{ address: POOL_MANAGER, abi: claimsAbi, functionName: "balanceOf", args: [VAULT, BigInt(WHYPE)] },
+		],
+	} as never)) as unknown as [bigint, bigint, bigint, bigint];
+	return supply === 0n ? 0n : ((hype + claims) * shares) / supply;
+}
+
 /** The largest buy and sell the live vault takes now, from one fresh price, its balances and its caps. Reads only. */
 export async function readSwapLimits(client: Pick<PublicClient, "multicall">, opts: { feed?: Feed } = {}) {
 	const feed = opts.feed ?? (await fetchFeed(VAULT));
