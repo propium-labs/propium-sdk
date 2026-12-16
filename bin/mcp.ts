@@ -3,9 +3,9 @@
 // Read-only: no tool asks for a key, signs or sends a transaction. Logs go to stderr; stdout carries only JSON-RPC.
 import { createInterface } from "node:readline";
 import { createPublicClient, http } from "viem";
-import { VAULT, VAULT_DEPLOY_BLOCK, eventLine, fetchFeed, parseAmount, quoteLines, quoteLive, readPropToken, readVaultEvents, readVaultState, rows, tokenRows, vaultRows } from "../src/index.ts";
+import { VAULT, VAULT_DEPLOY_BLOCK, eventLine, fetchFeed, limitLines, parseAmount, quoteLines, quoteLive, readPropToken, readSwapLimits, readVaultEvents, readVaultState, rows, tokenRows, vaultRows } from "../src/index.ts";
 
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS = `Propium is a PropAMM vault on Elysium (chain 99901): an ERC-4626 vault and Uniswap v4 hook that prices each swap at the HyperCore mid plus hedge slippage, fee and inventory skew.
 These tools read the live vault, quote swaps against the contract's own quote(), and check the $PROP token on-chain. All reads go to Elysium over RPC (eth_call); nothing is signed or sent.
@@ -47,6 +47,13 @@ export const TOOLS: { name: string; title: string; description: string; inputSch
 			if (amountIn === 0n) throw new Error("amount must be more than 0");
 			return quoteLines(await quoteLive(client, { sellHype, amountIn }), String(amount));
 		},
+	},
+	{
+		name: "swap_limits",
+		title: "Largest swap the vault takes",
+		description: "The largest buy and the largest sell the vault takes now, which check stops a larger one (balance, pause, inventory cap, net delta cap), and the cost in basis points at $100 to $5,000 for both sides. Use it before `quote` to pick a size. It does not swap.",
+		inputSchema: noInput,
+		run: async () => limitLines(await readSwapLimits(client)),
 	},
 	{
 		name: "vault_events",

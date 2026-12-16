@@ -60,3 +60,27 @@ export function swapCheck(a: { sellHype: boolean; amountIn: bigint; out: bigint;
 		: null;
 	return { ok: reason === null, reason, inventoryAfter };
 }
+
+type Side = { mid: bigint } & Table;
+export type SwapLimit = { amountIn: bigint; out: bigint; limitedBy: SwapRevert };
+
+/**
+ * The largest exact-input swap the vault takes now, and the check that stops a larger one.
+ * `usdcBalance` / `hypeBalance` = what the vault holds, ERC-20 plus PoolManager claims.
+ */
+export function maxSwap(a: { sellHype: boolean; update: Side; params: QuoteParams & { maxNetDelta: bigint }; paused: boolean; inventory: bigint; hedged: bigint; usdcBalance: bigint; hypeBalance: bigint }): SwapLimit {
+	const at = (amountIn: bigint) => {
+		const { out } = quoteFromFeed(a.update, a.sellHype, amountIn, a.params, a.inventory);
+		return { out, ...swapCheck({ ...a, ...a.params, amountIn, out, outputBalance: a.sellHype ? a.usdcBalance : a.hypeBalance }) };
+	};
+	// One swap moves inventory by 2 × maxInventory at most, and a buy pays less than twice the mid: nothing above `hi` fits.
+	const hype = 2n * a.params.maxInventory;
+	let lo = 0n, hi = (a.sellHype ? hype : (2n * hype * a.update.mid) / 10n ** 30n) + 1n;
+	// shortcut: assumes a larger input never gives a smaller output, true until slippage + fee nears 50%; scan instead if caps grow to millions of USD
+	while (hi - lo > 1n) {
+		const m = (lo + hi) / 2n;
+		if (at(m).ok) lo = m;
+		else hi = m;
+	}
+	return { amountIn: lo, out: lo ? at(lo).out : 0n, limitedBy: at(hi).reason! };
+}

@@ -2,7 +2,8 @@
 import { zeroAddress } from "viem";
 import { CAPS, FEED_SIGNER } from "./constants.ts";
 import { ageSeconds, type Feed } from "./feed.ts";
-import type { QuoteLive, VaultEvent, VaultState } from "./live.ts";
+import type { QuoteLive, SwapLimits, VaultEvent, VaultState } from "./live.ts";
+import { quoteFromFeed } from "./quote.ts";
 import type { PropToken } from "./token.ts";
 
 export const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
@@ -59,6 +60,27 @@ export function quoteLines(q: QuoteLive, amount: string): string {
 		sdk.out === contract.out && sdk.cost === contract.cost ? "same to the last wei" : `differs by ${sdk.out - contract.out} wei`,
 		`Vault holds ${fmt(q.outputBalance)} · inventory after ${hype(check.inventoryAfter)} of ${hype(s.params.maxInventory, 0)} HYPE max`,
 		check.ok ? "Swap check: fits the vault's limits" : `Swap check: reverts with ${check.reason}: ${WHY[check.reason!]}`,
+	].join("\n");
+}
+
+const LADDER_USD = [100n, 500n, 1_000n, 2_500n, 5_000n];
+/** Largest swap each way, then what a swap costs at a few sizes (slippage + fee ± skew, before any limit). */
+export function limitLines(l: SwapLimits): string {
+	const { feed, state: s } = l;
+	const bp = (sellHype: boolean, usd: bigint) => {
+		const amountIn = sellHype ? (usd * 10n ** 36n) / feed.update.mid : usd * 10n ** 6n;
+		return `${(Number(quoteFromFeed(feed.update, sellHype, amountIn, s.params, s.inventory).cost) / 100).toFixed(2)} bp`;
+	};
+	return [
+		rows([
+			["HYPE mid", `${feed.midUsd.toFixed(4)} USD · signed ${ageSeconds(feed.update)} s ago`],
+			["Vault holds", `${usdc(l.usdcBalance)} USDC · ${hype(l.hypeBalance)} HYPE`],
+			["Largest buy", `${usdc(l.buy.amountIn)} USDC for ${hype(l.buy.out)} HYPE · above it ${WHY[l.buy.limitedBy]}`],
+			["Largest sell", `${hype(l.sell.amountIn)} HYPE for ${usdc(l.sell.out)} USDC · above it ${WHY[l.sell.limitedBy]}`],
+		]),
+		"",
+		`${"Swap size".padEnd(16)} ${"buy HYPE".padEnd(12)} sell HYPE`,
+		...LADDER_USD.map((usd) => `${`$${usd.toLocaleString("en-US")}`.padEnd(16)} ${bp(false, usd).padEnd(12)} ${bp(true, usd)}`),
 	].join("\n");
 }
 

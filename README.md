@@ -28,6 +28,21 @@ q.cost; // slip + fee ± skew, hundredths of a bp
 
 `node examples/live-quote.ts` runs this against the live vault and feed, then checks the result against the contract's own `quote()` in one `eth_call` (no transaction).
 
+## Build a swap for your own wallet
+
+```ts
+import { createPublicClient, http } from "viem";
+import { buildSwap, quoteLive } from "propium-sdk";
+
+const client = createPublicClient({ transport: http("https://rpc.elysium.kinetiq.xyz") });
+const q = await quoteLive(client, { sellHype: false, amountIn: 1_000n * 10n ** 6n }); // buy HYPE with 1,000 USDC
+const { approve, swap, minOut } = buildSwap(q, { slippageBps: 50 });                  // throws if the vault would refuse it
+// Send `approve`, then `swap`, from your wallet: each is { chainId, to, data, value }.
+```
+
+The SDK does not sign or send. The signed price in `swap` is valid for 60 seconds: quote and build again if you need longer.
+A swap needs liquidity in the vault: `pnpm propium limits` shows the largest one it takes now.
+
 ## Command line
 
 Read-only: it never asks for a key and never sends a transaction.
@@ -38,6 +53,7 @@ pnpm propium vault            # NAV, share price, inventory, limits vs caps, own
 pnpm propium events           # every event the vault emitted since its deploy block
 pnpm propium quote 1000 buy   # SDK preview vs the contract's own quote(), then a swap check (balance, pause, caps)
 pnpm propium quote 10 sell
+pnpm propium limits           # largest buy and sell the vault takes now, what stops a larger one, cost at five sizes
 pnpm propium token            # $PROP on-chain: supply, owner, EIP-1167 clone target, admin functions, burned
 ```
 
@@ -45,12 +61,13 @@ Set `ELYSIUM_RPC_URL` or pass `--rpc URL` to use your own RPC. The default is th
 
 ## For AI agents (MCP)
 
-`bin/mcp.ts` is an MCP server on stdio with four read-only tools. No tool asks for a key, signs or sends a transaction.
+`bin/mcp.ts` is an MCP server on stdio with five read-only tools. No tool asks for a key, signs or sends a transaction.
 
 | Tool | What the agent gets |
 |---|---|
 | `vault_state` | The live vault at one block: NAV, shares, inventory and net delta vs caps, fee, skew, max price age, hedging, paused, owner, feed signer, HYPE mid |
 | `quote` | `side` buy or sell, `amount` in whole tokens: the SDK preview, the contract's own `quote()` at the same fresh price, and whether the swap fits the vault |
+| `swap_limits` | The largest buy and sell the vault takes now, what stops a larger one, and the cost in bp at $100 to $5,000 |
 | `vault_events` | Every vault event since the deploy block, decoded |
 | `prop_token` | $PROP on-chain: supply, owner, whether its code is a fixed EIP-1167 clone, admin functions in the bytecode, amount at the burn address |
 
@@ -71,7 +88,9 @@ Agent swaps and deposits: In progress.
 | `ELYSIUM_CHAIN_ID`, `POOL_MANAGER`, `FEED_URL`, `FEED_SIGNER`, `FEED_SIZES_USD`, `CAPS` | Deployment facts and the vault's hard caps |
 | `VAULT`, `ROUTER`, `VAULT_DEPLOY_BLOCK`, `USDC`, `WHYPE` | The live vault, its router, its first block and the two tokens it holds |
 | `PROP_TOKEN`, `PROP_DECIMALS`, `PROP_HYPE_POOL_ID` | The $PROP token on Elysium and its Uniswap v4 pool |
-| `propiumVaultAbi` | Vault ABI (from propium-contracts v0.2.2) |
+| `propiumVaultAbi`, `propiumRouterAbi` | Vault ABI (from propium-contracts v0.2.2) and router ABI (v0.3.0) |
+| `buildSwap` | Unsigned approve and swap transactions from a `quoteLive` result, with minimum output and deadline |
+| `readSwapLimits`, `maxSwap` | The largest swap each way and the check that stops a larger one, from live reads or from your own numbers |
 | `slippage`, `skew`, `quote`, `quoteFromFeed` | The vault's pricing in bigint |
 | `fetchFeed`, `parseUpdate`, `ageSeconds` | Public signed feed |
 | `encodeHookData`, `decodeHookData` | Swap `hookData`: `abi.encode(PriceUpdate, signature)` |
@@ -79,7 +98,7 @@ Agent swaps and deposits: In progress.
 | `readVaultEvents` | Every vault event since the deploy block, decoded, oldest first. Reads in 500k-block windows because some RPCs return an empty list for a wide range |
 | `quoteLive`, `swapCheck` | SDK quote, the contract's `quote()` and the checks `beforeSwap` runs after it (pause, output balance, inventory cap, net delta cap), from live reads |
 | `readPropToken`, `cloneTarget`, `adminFunctions` | $PROP facts read on-chain. `adminFunctions` is a selector scan of the bytecode, not a source review |
-| `short`, `units`, `parseAmount`, `vaultRows`, `quoteLines`, `tokenRows`, `eventLine`, `describe` | The text views the CLI and the MCP server print |
+| `short`, `units`, `parseAmount`, `vaultRows`, `quoteLines`, `limitLines`, `tokenRows`, `eventLine`, `describe` | The text views the CLI and the MCP server print |
 | `readVault` | Params, inventory, hedged, net delta, NAV per share, total assets, paused, hedge open. Once the vault holds HYPE, `totalAssets` and NAV revert while the stored price is older than `maxAge`: post a fresh one with `pushPrice` (args from `fetchFeed`) first |
 
 Share price: use `readVaultState().sharePrice` (ERC-4626 `convertToAssets`). The vault's `navPerShare()` returns 10^12 instead of 10^6 while there are no shares; it is a display function only and is not used for deposits or withdrawals.

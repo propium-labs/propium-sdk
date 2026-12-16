@@ -2,6 +2,14 @@
 
 A tag `vX.Y.Z` publishes a GitHub release with the notes below.
 
+## v0.7.0
+
+- `buildSwap`: the two unsigned transactions of a swap (approve the exact input, then `PropiumRouter.swap` with a minimum output, a deadline and the signed price). It refuses a swap that the vault would revert. The SDK does not sign or send.
+- `maxSwap` and `readSwapLimits`: the largest buy and sell the vault takes now, and the check that stops a larger one (pause, balance, inventory cap, net delta cap).
+- `propium limits` and the MCP tool `swap_limits`: those limits, plus the cost in bp at $100 to $5,000 for both sides. The MCP server stays read-only.
+- `propiumRouterAbi` is exported.
+- Checked on a local fork of Elysium mainnet with a funded vault: the largest sell and the largest buy each paid the contract's quote to the last unit, and one unit more reverted.
+
 ## v0.6.0
 
 - `propium-mcp` (`node bin/mcp.ts`): an MCP server on stdio for AI agents, with four read-only tools: `vault_state`, `quote`, `vault_events`, `prop_token`. No tool signs or sends a transaction. `examples/mcp.json` for Claude Code.

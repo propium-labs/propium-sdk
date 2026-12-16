@@ -22,7 +22,7 @@ test("propium-mcp speaks MCP over stdio", async () => {
 	p.kill();
 	assert.equal(replies[1].result.protocolVersion, "2025-06-18");
 	assert.equal(replies[1].result.serverInfo.name, "propium-mcp");
-	assert.deepEqual(replies[2].result.tools.map((t: { name: string }) => t.name), ["vault_state", "quote", "vault_events", "prop_token"]);
+	assert.deepEqual(replies[2].result.tools.map((t: { name: string }) => t.name), ["vault_state", "quote", "swap_limits", "vault_events", "prop_token"]);
 	assert.ok(replies[2].result.tools.every((t: { annotations: { readOnlyHint: boolean } }) => t.annotations.readOnlyHint));
 	assert.equal(replies[3].result.isError, true);
 	assert.match(replies[3].result.content[0].text, /not an amount/);

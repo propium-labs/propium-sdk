@@ -3,7 +3,7 @@ import { erc20Abi, parseAbi, parseEventLogs, type Address, type PublicClient } f
 import { propiumVaultAbi } from "./abi.ts";
 import { POOL_MANAGER, USDC, VAULT, VAULT_DEPLOY_BLOCK, WHYPE } from "./constants.ts";
 import { fetchFeed, type Feed, type FeedUpdate } from "./feed.ts";
-import { quoteFromFeed, swapCheck } from "./quote.ts";
+import { maxSwap, quoteFromFeed, swapCheck } from "./quote.ts";
 
 const MULTICALL3 = "0xcA11bde05977b3631167028862bE2a173976CA11";
 const ONE_SHARE = 10n ** 12n; // share decimals = USDC decimals (6) + the vault's offset (6)
@@ -76,6 +76,26 @@ export async function quoteLive(client: Pick<PublicClient, "multicall">, opts: {
 	return { sellHype, amountIn, feed, state, sdk, contract: { out, cost }, outputBalance, check };
 }
 export type QuoteLive = Awaited<ReturnType<typeof quoteLive>>;
+
+/** The largest buy and sell the live vault takes now, from one fresh price, its balances and its caps. Reads only. */
+export async function readSwapLimits(client: Pick<PublicClient, "multicall">, opts: { feed?: Feed } = {}) {
+	const feed = opts.feed ?? (await fetchFeed(VAULT));
+	const [state, [usdc, usdcClaims, hype, hypeClaims]] = await Promise.all([
+		readVaultState(client, { feed }),
+		client.multicall({
+			multicallAddress: MULTICALL3,
+			allowFailure: false,
+			contracts: [USDC, WHYPE].flatMap((t) => [
+				{ address: t, abi: erc20Abi, functionName: "balanceOf", args: [VAULT] },
+				{ address: POOL_MANAGER, abi: claimsAbi, functionName: "balanceOf", args: [VAULT, BigInt(t)] },
+			]),
+		} as never) as unknown as Promise<[bigint, bigint, bigint, bigint]>,
+	]);
+	const usdcBalance = usdc + usdcClaims, hypeBalance = hype + hypeClaims;
+	const side = (sellHype: boolean) => maxSwap({ ...state, sellHype, update: feed.update, usdcBalance, hypeBalance });
+	return { feed, state, usdcBalance, hypeBalance, buy: side(false), sell: side(true) };
+}
+export type SwapLimits = Awaited<ReturnType<typeof readSwapLimits>>;
 
 export type VaultEvent = { blockNumber: bigint; transactionHash: `0x${string}`; logIndex: number; eventName: string; args: Record<string, unknown> };
 

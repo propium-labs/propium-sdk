@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // propium: read the live Propium vault on Elysium from a terminal. Read-only: it never asks for a key or sends a transaction.
 import { createPublicClient, http } from "viem";
-import { VAULT, eventLine, fetchFeed, parseAmount, quoteLines, quoteLive, readPropToken, readVaultEvents, readVaultState, rows, tokenRows, vaultRows } from "../src/index.ts";
+import { VAULT, eventLine, fetchFeed, limitLines, parseAmount, quoteLines, quoteLive, readPropToken, readSwapLimits, readVaultEvents, readVaultState, rows, tokenRows, vaultRows } from "../src/index.ts";
 
 const HELP = `propium: read the live Propium vault on Elysium (read-only)
 
@@ -9,6 +9,7 @@ const HELP = `propium: read the live Propium vault on Elysium (read-only)
   propium events [--from N]     every event the vault emitted since it was deployed
   propium quote <usd> buy       buy HYPE with <usd> USDC: SDK preview vs the contract's own quote, then a swap check
   propium quote <hype> sell     sell <hype> HYPE: same checks
+  propium limits                largest buy and sell the vault takes now, and the cost at five sizes
   propium token                 $PROP on-chain: supply, owner, code, admin functions, burned
 
   --rpc URL                     Elysium RPC (default: ELYSIUM_RPC_URL or the public RPC)
@@ -41,9 +42,10 @@ async function quote(amount: string, side: string) {
 	console.log(quoteLines(await quoteLive(client, { sellHype, amountIn: parseAmount(amount, sellHype ? 18 : 6) }), amount));
 }
 
+const limits = async () => console.log(limitLines(await readSwapLimits(client)));
 const token = async () => console.log(rows(tokenRows(await readPropToken(client))));
 
 const [cmd, ...rest] = args;
-const run: Record<string, () => Promise<void>> = { vault, events, token, quote: () => quote(rest[0], rest[1]) };
+const run: Record<string, () => Promise<void>> = { vault, events, limits, token, quote: () => quote(rest[0], rest[1]) };
 if (!cmd || !run[cmd]) console.log(HELP);
 else run[cmd]().catch((e: Error & { shortMessage?: string }) => { console.error(e.shortMessage ?? e.message); process.exit(1); });
