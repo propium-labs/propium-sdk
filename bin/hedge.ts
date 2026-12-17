@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { createPublicClient, formatUnits, http, isAddress, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { ExchangeClient, HttpTransport } from "@nktkas/hyperliquid";
-import { hedgeLines, hypercoreInfo, parseAmount, planHedge, readDepositorHype, readHypeHours, readHypePerp, readHypePosition, replayHedge, replayLines, walkBook } from "../src/index.ts";
+import { carryLines, fundingCarry, hedgeLines, hypercoreInfo, parseAmount, planHedge, readDepositorHype, readHypeHours, readHypePerp, readHypePosition, replayHedge, replayLines, walkBook } from "../src/index.ts";
 
 const HELP = `propium-hedge: hedge the HYPE you hold with a short on your own HyperCore account
 
@@ -13,8 +13,11 @@ const HELP = `propium-hedge: hedge the HYPE you hold with a short on your own Hy
   propium-hedge run --hype N      follow a fixed amount of HYPE
   propium-hedge plan <address> | --hype N    show the short, its cost and funding once
   propium-hedge replay --hype N [--days 30]  what the hedge would have done over past days
+  propium-hedge carry --hype N [--days 30]   funding the short collected over past days
 
   --ratio 1        part of the exposure to hedge, 0 to 1
+  --floor P        bull mode: no short while HYPE is at or above P. The short opens under P and
+                   closes 1% above it, so you keep the upside and hedge the drop
   --band 5         trade only when the short is off by more than this % of its target
   --slip 50        price limit of each order, in bp from mid
   --every 30       seconds between checks, 15 or more
@@ -35,19 +38,25 @@ async function main() {
 		allowPositionals: true,
 		options: {
 			hype: { type: "string" }, days: { type: "string" }, ratio: { type: "string" }, band: { type: "string" }, slip: { type: "string" }, every: { type: "string" },
-			max: { type: "string" }, rpc: { type: "string" }, live: { type: "boolean" }, testnet: { type: "boolean" },
+			max: { type: "string" }, floor: { type: "string" }, rpc: { type: "string" }, live: { type: "boolean" }, testnet: { type: "boolean" },
 		},
 	});
-	if (!["run", "plan", "replay"].includes(cmd)) return console.log(HELP);
-	const num = (k: "hype" | "days" | "ratio" | "band" | "slip" | "every" | "max", fallback: number, lo: number, hi: number) => {
+	if (!["run", "plan", "replay", "carry"].includes(cmd)) return console.log(HELP);
+	const num = (k: "hype" | "days" | "ratio" | "band" | "slip" | "every" | "max" | "floor", fallback: number, lo: number, hi: number) => {
 		const v = f[k] === undefined ? fallback : Number(f[k] || NaN);
 		return v >= lo && v <= hi ? v : fail(`--${k} must be a number from ${lo} to ${hi}`);
 	};
 	const ratio = num("ratio", 1, 0, 1), info = hypercoreInfo(f.testnet);
+	const floor = f.floor === undefined ? undefined : num("floor", NaN, 0.0001, 1e6);
 
+	if (cmd === "carry") {
+		const hype = num("hype", NaN, 0.01, 1e7), days = num("days", 30, 1, 180);
+		return console.log(carryLines(fundingCarry(await readHypeHours(info, days), hype), hype, days));
+	}
 	if (cmd === "replay") {
 		const hype = num("hype", NaN, 0.01, 1e7), days = num("days", 30, 1, 180);
-		return console.log(replayLines(replayHedge(await readHypeHours(info, days), hype, ratio), hype, ratio));
+		const hours = await readHypeHours(info, days);
+		return console.log(replayLines(replayHedge(hours, hype, ratio), hype, ratio, floor === undefined ? undefined : replayHedge(hours, hype, ratio, floor)));
 	}
 
 	if ((address === undefined) === (f.hype === undefined)) fail("pass a depositor address or --hype N, one of them");
@@ -55,7 +64,7 @@ async function main() {
 	const fixed = f.hype === undefined ? undefined : +formatUnits(parseAmount(f.hype, 18), 18);
 	const client = createPublicClient({ transport: http(f.rpc ?? process.env.ELYSIUM_RPC_URL ?? "https://rpc.elysium.kinetiq.xyz") });
 	const exposureNow = async () => fixed ?? +formatUnits(await readDepositorHype(client, address as Address), 18);
-	if (cmd === "plan") return console.log(hedgeLines(await readHypePerp(info), await exposureNow(), ratio));
+	if (cmd === "plan") return console.log(hedgeLines(await readHypePerp(info), await exposureNow(), ratio, floor));
 
 	const bandPct = num("band", 5, 0, 100), slipBps = num("slip", 50, 1, 500), every = num("every", 30, 15, 86_400);
 	const maxShort = num("max", Infinity, 0.01, Infinity);
@@ -70,7 +79,7 @@ async function main() {
 		exchange = new ExchangeClient({ transport: new HttpTransport({ isTestnet: f.testnet }), wallet: agent });
 	}
 
-	console.log(`${exchange ? "LIVE" : "PAPER"}${f.testnet ? " testnet" : ""} · hedging ${ratio * 100}% of ${fixed === undefined ? `the HYPE behind ${address}` : `${fixed} HYPE`} · band ${bandPct}% · check every ${every} s`);
+	console.log(`${exchange ? "LIVE" : "PAPER"}${f.testnet ? " testnet" : ""} · hedging ${ratio * 100}% of ${fixed === undefined ? `the HYPE behind ${address}` : `${fixed} HYPE`} ${floor === undefined ? "" : ` · bull mode, floor ${floor}`} · band ${bandPct}% · check every ${every} s`);
 	let paper = 0, stop = false;
 	const wake = new AbortController();
 	process.on("SIGINT", () => { stop = true; wake.abort(); });
@@ -79,7 +88,7 @@ async function main() {
 		try {
 			// Any failed read throws, so a pass never trades on a value it could not read.
 			const [exposure, market, position] = await Promise.all([exposureNow(), readHypePerp(info), exchange ? readHypePosition(info, account) : paper]);
-			const plan = planHedge({ exposure, position, mid: market.mid, szDecimals: market.szDecimals, ratio, bandPct, slipBps, maxShort });
+			const plan = planHedge({ exposure, position, mid: market.mid, szDecimals: market.szDecimals, ratio, bandPct, slipBps, maxShort, floor });
 			const at = new Date().toISOString().slice(11, 19);
 			const state = `HYPE ${market.mid.toFixed(3)} · exposure ${two(exposure)} · short ${Math.abs(position).toFixed(2)} · net ${two(plan.net)}`;
 			if (!plan.order) console.log(`${at}  ${state} · hold: ${plan.why}`);

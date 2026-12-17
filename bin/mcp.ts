@@ -3,9 +3,9 @@
 // Read-only: no tool asks for a key, signs or sends a transaction. Logs go to stderr; stdout carries only JSON-RPC.
 import { createInterface } from "node:readline";
 import { createPublicClient, formatUnits, http, isAddress } from "viem";
-import { VAULT, VAULT_DEPLOY_BLOCK, eventLine, fetchFeed, hedgeLines, hypercoreInfo, limitLines, parseAmount, quoteLines, quoteLive, readDepositorHype, readHypePerp, readPropToken, readSwapLimits, readVaultEvents, readVaultState, rows, tokenRows, vaultRows } from "../src/index.ts";
+import { VAULT, VAULT_DEPLOY_BLOCK, carryLines, eventLine, fundingCarry, fetchFeed, hedgeLines, hypercoreInfo, limitLines, parseAmount, quoteLines, quoteLive, readDepositorHype, readHypeHours, readHypePerp, readPropToken, readSwapLimits, readVaultEvents, readVaultState, rows, tokenRows, vaultRows } from "../src/index.ts";
 
-const VERSION = "0.8.0";
+const VERSION = "0.9.0";
 const PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const INSTRUCTIONS = `Propium is a PropAMM vault on Elysium (chain 99901): an ERC-4626 vault and Uniswap v4 hook that prices each swap at the HyperCore mid plus hedge slippage, fee and inventory skew.
 These tools read the live vault, quote swaps against the contract's own quote(), and check the $PROP token on-chain. All reads go to Elysium over RPC (eth_call); nothing is signed or sent.
@@ -58,20 +58,40 @@ export const TOOLS: { name: string; title: string; description: string; inputSch
 	{
 		name: "hedge_plan",
 		title: "Size a HYPE hedge",
-		description: "The HyperCore HYPE short that offsets a holder's HYPE: pass `owner` (a vault depositor's address, the tool reads the HYPE behind their shares) or `hype` (an amount). Returns the short size, price limit, cost to open from the live book and funding at the current rate. Plan only: it places no order. The vault itself runs skew-only and does not hedge.",
+		description: "The HyperCore HYPE short that offsets a holder's HYPE: pass `owner` (a vault depositor's address, the tool reads the HYPE behind their shares) or `hype` (an amount). Optional `floor` (bull mode): no short while HYPE is at or above that price. Returns the short size, price limit, cost to open from the live book and funding at the current rate. Plan only: it places no order. The vault itself runs skew-only and does not hedge.",
 		inputSchema: {
 			type: "object",
 			properties: {
 				owner: { type: "string", pattern: "^0x[0-9a-fA-F]{40}$", description: "Address that holds vault shares." },
 				hype: { type: "string", pattern: "^[0-9]+(\\.[0-9]+)?$", description: "HYPE amount to hedge, for example \"100\"." },
+				floor: { type: "number", exclusiveMinimum: 0, description: "Bull mode: hedge only while HYPE trades under this price." },
 			},
 			additionalProperties: false,
 		},
-		run: async ({ owner, hype }) => {
+		run: async ({ owner, hype, floor }) => {
 			if ((owner === undefined) === (hype === undefined)) throw new Error("pass owner or hype, one of them");
 			if (owner !== undefined && !isAddress(String(owner))) throw new Error("owner is not a valid address, check the checksum");
 			const exposure = owner === undefined ? parseAmount(String(hype), 18) : await readDepositorHype(client, owner as `0x${string}`);
-			return hedgeLines(await readHypePerp(hypercoreInfo()), +formatUnits(exposure, 18));
+			return hedgeLines(await readHypePerp(hypercoreInfo()), +formatUnits(exposure, 18), 1, floor === undefined ? undefined : Number(floor));
+		},
+	},
+	{
+		name: "funding_carry",
+		title: "HYPE short funding carry",
+		description: "Funding a HyperCore HYPE short of `hype` HYPE collected over the past `days` (1 to 180): dollars, rate a year, share of hours and days paid, best and worst day. From HyperCore funding history. Past data only, not a forecast; it places no order.",
+		inputSchema: {
+			type: "object",
+			properties: {
+				hype: { type: "string", pattern: "^[0-9]+(\\.[0-9]+)?$", description: "HYPE short size, for example \"100\"." },
+				days: { type: "integer", minimum: 1, maximum: 180, description: "Days to look back (default 30)." },
+			},
+			required: ["hype"],
+			additionalProperties: false,
+		},
+		run: async ({ hype, days = 30 }) => {
+			const size = +formatUnits(parseAmount(String(hype), 18), 18), d = Number(days);
+			if (!(Number.isInteger(d) && d >= 1 && d <= 180)) throw new Error("days must be a whole number from 1 to 180");
+			return carryLines(fundingCarry(await readHypeHours(hypercoreInfo(), d), size), size, d);
 		},
 	},
 	{

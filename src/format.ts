@@ -2,7 +2,7 @@
 import { zeroAddress } from "viem";
 import { CAPS, FEED_SIGNER } from "./constants.ts";
 import { ageSeconds, type Feed } from "./feed.ts";
-import { planHedge, walkBook, type Replay } from "./hedge.ts";
+import { planHedge, walkBook, type Carry, type Replay } from "./hedge.ts";
 import type { HypePerp } from "./hypercore.ts";
 import type { QuoteLive, SwapLimits, VaultEvent, VaultState } from "./live.ts";
 import { quoteFromFeed } from "./quote.ts";
@@ -68,33 +68,49 @@ export function quoteLines(q: QuoteLive, amount: string): string {
 const usd = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** The short that offsets `exposure` HYPE, what it costs to open now and what funding does at the current rate. */
-export function hedgeLines(m: HypePerp, exposure: number, ratio = 1): string {
-	const plan = planHedge({ exposure, position: 0, mid: m.mid, szDecimals: m.szDecimals, ratio });
+export function hedgeLines(m: HypePerp, exposure: number, ratio = 1, floor?: number): string {
+	const plan = planHedge({ exposure, position: 0, mid: m.mid, szDecimals: m.szDecimals, ratio, floor });
 	const size = -plan.target, fill = walkBook(m.bids, false, size);
 	const perDay = size * m.mid * m.fundingRate * 24;
 	return rows([
 		["HYPE you hold", `${exposure.toFixed(4)} HYPE · ${usd(exposure * m.mid)} at mid ${m.mid.toFixed(4)}`],
 		["Short to open", plan.order ? `${size.toFixed(m.szDecimals)} HYPE · limit ${plan.order.px}` : `none: ${plan.why}`],
 		["Left unhedged", `${(exposure - size).toFixed(4)} HYPE`],
+		...(floor === undefined ? [] : [["Bull mode", `no short while HYPE is at or above ${floor}; the short opens under it and closes 1% above it`] as [string, string]]),
 		["Cost to open", !size ? "none" : fill.filled < size ? `the visible book fills only ${fill.filled.toFixed(m.szDecimals)} HYPE` : `${((1 - fill.avgPx / m.mid) * 10_000).toFixed(2)} bp from mid, plus the HyperCore taker fee`],
 		["Funding now", `${perDay < 0 ? "you pay" : "you receive"} ${usd(Math.abs(perDay))} a day (${(m.fundingRate * 100).toFixed(5)}% an hour, changes every hour)`],
 		["Margin", "the short needs USDC margin on HyperCore and can be liquidated if HYPE rises"],
 	]);
 }
 
-export function replayLines(r: Replay, hype: number, ratio: number): string {
+/** `bull` = the same replay with a floor: printed as a third column. */
+export function replayLines(r: Replay, hype: number, ratio: number, bull?: Replay): string {
 	const days = Math.round((r.points.at(-1)!.time - r.points[0].time) / 86_400_000);
-	const col = (a: string, b: string, c: string) => `${a.padEnd(16)} ${b.padStart(14)} ${c.padStart(14)}`;
+	const col = (...c: string[]) => `${c[0].padEnd(16)}${c.slice(1).map((x) => x.padStart(14)).join(" ")}`;
+	const res = [r, ...(bull ? [bull] : [])];
 	return [
 		`${hype} HYPE over ${days} days, HYPE ${r.from.toFixed(2)} to ${r.to.toFixed(2)} (${((r.to / r.from - 1) * 100).toFixed(1)}%), ${ratio * 100}% hedged`,
 		"",
-		col("", "no hedge", "with hedge"),
-		col("Result", usd(r.unhedged), usd(r.hedged)),
-		col("Worst drop", usd(r.drawdown.unhedged), usd(r.drawdown.hedged)),
+		col("", "no hedge", "with hedge", ...(bull ? [`floor ${bull.floor}`] : [])),
+		col("Result", usd(r.unhedged), ...res.map((x) => usd(x.hedged))),
+		col("Worst drop", usd(r.drawdown.unhedged), ...res.map((x) => usd(x.drawdown.hedged))),
+		...(bull ? [col("Hours hedged", "0", `${r.hoursHedged}`, `${bull.hoursHedged}`)] : []),
 		"",
-		`Funding ${r.funding < 0 ? "paid" : "received"} ${usd(Math.abs(r.funding))} · taker fees ${usd(r.fees)} (both are in "with hedge")`,
+		...res.map((x) => `${x.floor === undefined ? "With hedge" : `Floor ${x.floor}`}: funding ${x.funding < 0 ? "paid" : "received"} ${usd(Math.abs(x.funding))} · taker fees ${usd(x.fees)}${x.floor === undefined ? "" : ` · ${x.switches} opens and closes`}`),
 		"Past hours only, from HyperCore hourly closes and funding. Not a forecast.",
 	].join("\n");
+}
+
+export function carryLines(c: Carry, hype: number, days: number): string {
+	return rows([
+		["Short", `${hype} HYPE on HyperCore, held ${days} days`],
+		["Funding", `${c.usd < 0 ? "paid" : "received"} ${usd(Math.abs(c.usd))}`],
+		["Rate a year", `${c.yearPct.toFixed(2)}% of the short's value (past rates, simple, not compounded)`],
+		["Hours paid", `${(c.paidShare * 100).toFixed(1)}% of ${c.hours} hours: longs paid shorts`],
+		["UTC days paid", `${c.daysPaid} of ${c.dayCount} days`],
+		["Best / worst day", `${usd(c.bestDay)} / ${usd(c.worstDay)}`],
+		["Not counted", "price moves of the short (your HYPE offsets them), taker fees, margin"],
+	]) + "\nPast hours only, from HyperCore funding history. Funding changes every hour and can turn negative.";
 }
 
 const LADDER_USD = [100n, 500n, 1_000n, 2_500n, 5_000n];

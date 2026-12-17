@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { limitPx, planHedge, replayHedge, walkBook } from "../src/hedge.ts";
+import { fundingCarry, limitPx, planHedge, replayHedge, walkBook } from "../src/hedge.ts";
 
 const base = { exposure: 100, position: 0, mid: 60, szDecimals: 2 };
 
@@ -53,4 +53,34 @@ test("replayHedge: a full hedge leaves funding minus fees, a half hedge half the
 	assert.equal(r.drawdown.unhedged, 200);
 	assert.ok(Math.abs(replayHedge(hours, 10, 0.5).hedged - (-100 + (funding - fees) / 2)) < 1e-9);
 	assert.throws(() => replayHedge(hours.slice(0, 1), 10));
+});
+
+test("bull mode: no short above the floor, opens under it, closes only 1% above it", () => {
+	assert.equal(planHedge({ ...base, floor: 55 }).why, "HYPE above the 55 floor: no short");
+	assert.match(planHedge({ ...base, floor: 65 }).why, /under the 65 floor: open/);
+	assert.equal(planHedge({ ...base, position: -100, floor: 59.7 }).why, "on target"); // 60 is inside the 1% gap
+	const close = planHedge({ ...base, position: -100, floor: 59 });
+	assert.deepEqual([close.target, close.order?.isBuy, close.order?.reduceOnly], [0, true, true]);
+	assert.throws(() => planHedge({ ...base, floor: 0 }));
+});
+
+test("replayHedge with a floor keeps the upside and hedges only the hours under it", () => {
+	const hours = [60, 70, 50, 40, 70].map((close, i) => ({ time: i * 3_600_000, close, fundingRate: 0 }));
+	const r = replayHedge(hours, 10, 1, 55);
+	// short opens at 50 (fee), gains 100 to 40, closes at 70 after losing 300 (fee), nothing to close at the end
+	assert.equal(r.switches, 2);
+	assert.equal(r.hoursHedged, 2);
+	assert.ok(Math.abs(r.hedged - (100 + 100 - 300 - (500 + 700) * 0.00045)) < 1e-9);
+	assert.deepEqual(replayHedge(hours, 10).hedged, replayHedge(hours, 10, 1, 1e6).hedged); // a floor above every price = always hedged
+	assert.equal(replayHedge(hours, 10, 1, 1).hedged, replayHedge(hours, 10, 1, 1).unhedged); // a floor under every price = never hedged
+});
+
+test("fundingCarry adds what the short collected, per hour and per day", () => {
+	const hours = Array.from({ length: 48 }, (_, i) => ({ time: i * 3_600_000, close: 50, fundingRate: i < 24 ? 0.0001 : -0.00005 }));
+	const c = fundingCarry(hours, 10);
+	assert.ok(Math.abs(c.usd - (24 * 10 * 50 * 0.0001 - 24 * 10 * 50 * 0.00005)) < 1e-9);
+	assert.equal(c.paidShare, 0.5);
+	assert.deepEqual([c.daysPaid, c.dayCount], [1, 2]);
+	assert.ok(Math.abs(c.yearPct - ((24 * 0.0001 - 24 * 0.00005) * 24 * 365 / 48) * 100) < 1e-9);
+	assert.throws(() => fundingCarry(hours.slice(0, 10), 10));
 });

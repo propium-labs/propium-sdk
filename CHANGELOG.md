@@ -2,6 +2,12 @@
 
 A tag `vX.Y.Z` publishes a GitHub release with the notes below.
 
+## v0.9.0
+
+- `pnpm hedge carry` and the MCP tool `funding_carry`: the funding a HYPE short of your size collected over the past 1 to 180 days, from HyperCore funding history. The MCP server has seven read-only tools.
+- Bull mode, `--floor P` on `run`, `plan` and `replay` and `floor` on `hedge_plan`: no short while HYPE is at or above P. The short opens under P and closes 1% above it. `replay --floor` prints it next to no hedge and a full hedge, with the count of opens and closes.
+- `replayHedge` takes a floor and returns `switches` and `hoursHedged`. `fundingCarry` and `floorArmed` are exported.
+
 ## v0.8.0
 
 - Hedge bot (`pnpm hedge run <address>`): reads the HYPE behind a depositor's vault shares and keeps a matching HYPE short on the depositor's own HyperCore account. Paper mode is the default: live book, pretend fills, no key. `--live` signs orders with an API agent key and needs a cap (`--max`). No real order has filled through `--live`: start with `--testnet`.

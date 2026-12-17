@@ -11,7 +11,7 @@ pnpm add github:propium-labs/propium-sdk
 |---|---|
 | Signed price feed (`https://dapp.propium.app/api/feed`) | Live |
 | Quote math (`slippage`, `skew`, `quote`) | Matches `PropiumVault`, tested against the contract's expected values |
-| MCP server for AI agents (`bin/mcp.ts`) | Live, read-only: vault state, quotes with a swap check, limits, hedge plan, events, $PROP check. Agent swaps: In progress |
+| MCP server for AI agents (`bin/mcp.ts`) | Live, read-only: vault state, quotes with a swap check, limits, hedge plan, funding carry, events, $PROP check. Agent swaps: In progress |
 | Hedge bot for your own HYPE (`bin/hedge.ts`) | Paper mode live. `--live` is new and no real order has filled through it: start with `--testnet` |
 | Vault | Live on Elysium: `VAULT` = `0x21A1D8904b760c49812C6fB6bf7a8d3941f66888`, `ROUTER` = `0x991FCdC6c27342F7946cE3a769dD87b132F99AF9`. Unaudited, skew-only, small caps |
 
@@ -67,6 +67,7 @@ The vault runs skew-only: it does not hedge. A depositor holds a part of the vau
 ```sh
 pnpm hedge plan --hype 100              # short size, cost to open, funding now
 pnpm hedge replay --hype 100 --days 30  # what the hedge would have done: HyperCore hourly closes and funding
+pnpm hedge carry --hype 100 --days 90   # funding the short collected: dollars, rate a year, hours and days paid
 pnpm hedge run <your address>           # paper mode: real prices, pretend fills, no key
 ```
 
@@ -74,6 +75,14 @@ pnpm hedge run <your address>           # paper mode: real prices, pretend fills
 - The bot trades only when the short is more than `--band` (5%) away from its target. Each order is IOC with a price limit `--slip` (50 bp) from mid. Orders that shrink the short are reduce-only.
 - If a read fails, the bot does not trade in that pass.
 - It stops with an error if your account already has a long HYPE position. Use an account with no other HYPE perp: the bot treats any short there as its own.
+
+### Funding carry
+
+When funding is positive, longs pay shorts every hour, so the hedge collects it. `carry` adds up what a short of your size got from HyperCore funding history. Past rates only: funding changes every hour and can turn negative.
+
+### Bull mode (`--floor`)
+
+`--floor P` keeps you long above P and hedges under it: no short while HYPE is at or above P, the short opens under P and closes 1% above it. Test a floor with `replay --floor P` before you use it. Each open and close costs a taker fee, and a price that crosses the floor many times closes the short higher than it opened it. In some past windows a floor lost more than no hedge.
 
 Real orders need `--live`, a cap and two variables. Make an API agent on HyperCore and use the agent's key: an agent can trade but cannot withdraw. The bot refuses the account's own key.
 
@@ -85,14 +94,15 @@ Risks: a short needs USDC margin and can be liquidated when HYPE rises. Funding 
 
 ## For AI agents (MCP)
 
-`bin/mcp.ts` is an MCP server on stdio with six read-only tools. No tool asks for a key, signs or sends a transaction.
+`bin/mcp.ts` is an MCP server on stdio with seven read-only tools. No tool asks for a key, signs or sends a transaction.
 
 | Tool | What the agent gets |
 |---|---|
 | `vault_state` | The live vault at one block: NAV, shares, inventory and net delta vs caps, fee, skew, max price age, hedging, paused, owner, feed signer, HYPE mid |
 | `quote` | `side` buy or sell, `amount` in whole tokens: the SDK preview, the contract's own `quote()` at the same fresh price, and whether the swap fits the vault |
 | `swap_limits` | The largest buy and sell the vault takes now, what stops a larger one, and the cost in bp at $100 to $5,000 |
-| `hedge_plan` | The HYPE short that offsets a depositor's HYPE (or any amount): size, price limit, cost to open and funding. It places no order |
+| `hedge_plan` | The HYPE short that offsets a depositor's HYPE (or any amount): size, price limit, cost to open and funding. Optional `floor` for bull mode. It places no order |
+| `funding_carry` | Funding a HYPE short of a given size collected over the past 1 to 180 days: dollars, rate a year, share of hours and days paid, best and worst day |
 | `vault_events` | Every vault event since the deploy block, decoded |
 | `prop_token` | $PROP on-chain: supply, owner, whether its code is a fixed EIP-1167 clone, admin functions in the bytecode, amount at the burn address |
 
